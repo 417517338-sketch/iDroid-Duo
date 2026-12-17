@@ -508,6 +508,11 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
   threads::GuestRegs r{};
   r.pc = dyld_entry;
   r.sp = sp;
+  // The fourth argument of the dylinker is the time the process was launched, in the
+  // kernel's clock. XNU passes it; a zero means "nobody said", and then the dyld asks
+  // the kernel for the clock itself before anything else, which is one page it has to
+  // read that we do not have to give it.
+  r.x[3] = commpage::absolute_time();
   idroid_enter_guest_regs(&r.x[0]);
 }
 
