@@ -141,6 +141,9 @@ void log_guest_frames(uint64_t fp);
 // Logs the reasons the process's libraries left for the crash reporter (their __crash_info).
 void log_crash_messages();
 void probe_add(uint64_t addr, int hits, int reg = -1, int64_t off = 0, int64_t off2 = INT64_MIN);
+// Writes the dyld on the disk out (the file and its segments), so that a place in it can
+// be named later with scripts/x1/symbols.py. Does nothing when the guest is not in it.
+void dump_disk_dyld();
 void probes_arm();
 void probes_before_fork();
 void probes_after_fork();

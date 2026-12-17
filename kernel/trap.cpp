@@ -51,6 +51,37 @@ const char* mach_name(int n) {
   return "?";
 }
 
+namespace {
+// The guest's heartbeat. A guest that is stuck says nothing: no system call, no output,
+// no crash. What is left is the count of what it did and the place it was at when it
+// did it last.
+std::atomic<uint64_t> g_traps{0};
+std::atomic<uint64_t> g_clock_traps{0};
+std::atomic<uint64_t> g_same_place{0};
+uint64_t g_last_pc = 0;
+uint32_t g_last_tid = 0;
+const char* g_last_name = "";
+}  // namespace
+
+uint64_t guest_traps() { return g_traps.load(std::memory_order_relaxed); }
+uint64_t guest_clock_traps() { return g_clock_traps.load(std::memory_order_relaxed); }
+const char* guest_last_trap_name() { return g_last_name; }
+uint64_t guest_last_trap_pc() { return g_last_pc; }
+uint32_t guest_last_trap_tid() { return g_last_tid; }
+uint64_t guest_same_place() { return g_same_place.load(std::memory_order_relaxed); }
+
+static void note_trap(const char* name, uint64_t pc, uint32_t tid) {
+  g_traps.fetch_add(1, std::memory_order_relaxed);
+  if (pc == g_last_pc) {
+    g_same_place.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    g_last_pc = pc;
+    g_same_place.store(1, std::memory_order_relaxed);
+  }
+  g_last_name = name;
+  g_last_tid = tid;
+}
+
 static void call(ucontext_t* uc) {
   // Probes go in once the program is past its start (dyld maps over the cache's pages).
   probe_tick();
@@ -64,6 +95,9 @@ static void call(ucontext_t* uc) {
   // XNU osfmk/mach/arm/traps.h: MACH_ARM_TRAP_ABSTIME and MACH_ARM_TRAP_CONTTIME.
   constexpr int32_t kArmAbsTime = -3, kArmContTime = -4;
   if (static_cast<int32_t>(num) == kArmAbsTime || static_cast<int32_t>(num) == kArmContTime) {
+    // The clock: the guest asks for it often, and a guest that only asks for it is not
+    // doing anything, so it does not count towards the heartbeat.
+    g_clock_traps.fetch_add(1, std::memory_order_relaxed);
     x[0] = commpage::absolute_time();
     return;
   }
@@ -86,6 +120,7 @@ static void call(ucontext_t* uc) {
     int n = static_cast<int>(-static_cast<int64_t>(num));
     uint64_t a[9];
     for (int i = 0; i < 9; ++i) a[i] = x[i];
+    note_trap(mach_name(n), uc->uc_mcontext.pc, c.th ? c.th->host_tid : 0);
     ILOG(kEnter, "[%d] > mach %s(%#llx, %#llx, %#llx, %#llx, %#llx, %#llx)", c.th ? c.th->host_tid : 0, mach_name(n),
          (unsigned long long)x[0], (unsigned long long)x[1], (unsigned long long)x[2],
          (unsigned long long)x[3], (unsigned long long)x[4], (unsigned long long)x[5]);
@@ -109,6 +144,7 @@ static void call(ucontext_t* uc) {
   } else {
     for (int i = 0; i < 9; ++i) a[i] = x[i];
   }
+  note_trap(bsd_name(n), uc->uc_mcontext.pc, c.th ? c.th->host_tid : 0);
   ILOG(kEnter, "[%d] > %s(%#llx, %#llx, %#llx, %#llx)", c.th ? c.th->host_tid : 0, bsd_name(n),
        (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2], (unsigned long long)a[3]);
   if (log_on(Log::kTrap) && log_on(Log::kCaller)) log_frames(c.th ? c.th->host_tid : 0, uc);

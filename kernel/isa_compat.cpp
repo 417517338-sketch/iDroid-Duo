@@ -425,9 +425,17 @@ bool emulate_one(ucontext_t* uc) {
       return true;
     }
     if ((insn & 0xfff00000u) == 0x55200000u || (insn & 0xfff00000u) == 0xf3a00000u) {
-      // The new return: a branch to x30. The guest's keys are off, so what it authenticates
-      // is authenticated already.
-      const uint64_t target = m.regs[30];
+      // The new branch of the slice: a branch to a place, not a return. The distance to
+      // the place is in bits 15:5, in words, backwards, and the plain form of it is an
+      // ordinary B to the same place (plain_forms.h): the compiler's assembler takes a
+      // label for it, and a label is a place, not a register. The software does the same,
+      // so that a page that could not be written over still goes to the right place: the
+      // guest's keys are off, so what the branch authenticates is authenticated already.
+      // A B goes to its own address plus four times its displacement, so the place here is
+      // the address of the instruction less that distance (llvm-objdump says the same of
+      // all 1994 of them in the dyld on the disk).
+      const uint32_t back = (insn >> 5) & 0x7ff;
+      const uint64_t target = m.pc - 4 * static_cast<uint64_t>(back);
       if ((target & 3) || !vm::range_in_guest(target, 4)) return false;
       m.pc = target;
       return true;

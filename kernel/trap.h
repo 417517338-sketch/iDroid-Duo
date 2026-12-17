@@ -91,4 +91,16 @@ const char* bsd_name(int num);
 const char* bsd_last_call_name();
 const char* mach_name(int num);
 
+// The guest's heartbeat: how many traps it has made, which one was the last, and where
+// it was when it made it. The clock's own traps (mach_absolute_time and its continuous
+// twin) do not count: a guest that only reads the clock is not doing anything.
+uint64_t guest_traps();
+uint64_t guest_clock_traps();
+const char* guest_last_trap_name();
+uint64_t guest_last_trap_pc();
+uint32_t guest_last_trap_tid();
+// How many traps in a row were made at the same place: a guest that keeps coming back to
+// one place is spinning there.
+uint64_t guest_same_place();
+
 }  // namespace idroid::trap

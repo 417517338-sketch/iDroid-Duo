@@ -1235,7 +1235,7 @@ static void log_call_before(uint64_t lr) {
 // compared with what the file has in it. A crash in the dyld on the disk is about the
 // data it found in itself: the table of its images, its allocator, and the vector it
 // pushes an image into.
-static void dump_disk_dyld(uint64_t pc) {
+static void dump_disk_dyld_at(uint64_t pc) {
   const uint64_t mh_addr = loader::g_disk_dyld_mh;
   if (!mh_addr) return;
   // Only when the fault is in the dyld on the disk: a crash elsewhere in the guest says
@@ -1554,7 +1554,7 @@ void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
   // table are written out where they are made (dump_cache_maps, fill_image_table), not
   // from here.
   dump_crashing_image(m.pc);
-  dump_disk_dyld(m.pc);
+  dump_disk_dyld_at(m.pc);
   // The instructions the host did in software for the guest: on a processor that lacks
   // them the guest traps instead. Where they are, and what they computed, says whether
   // the guest's own arithmetic is what went wrong.
@@ -1631,6 +1631,14 @@ void dump_guest_threads(siginfo_t* si, ucontext_t* uc) {
 }
 
 }  // namespace
+
+// The dyld on the disk is written out on request as well: when the guest goes quiet, the
+// place it was at is only a number, and this is what makes it a name.
+void dump_disk_dyld() {
+  const uint64_t base = loader::g_disk_dyld_base;
+  if (!base) return;
+  dump_disk_dyld_at(base);
+}
 
 extern "C" ThreadHost* idroid_thread_host_for_enter() {
   // Always prefer host TLS (set in thread_prepare): calling current_thread() from a

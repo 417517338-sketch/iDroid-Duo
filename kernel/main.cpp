@@ -34,6 +34,8 @@
 #include "iokit.h"
 #include "shm.h"
 #include "proc.h"
+#include "sharedpages.h"
+#include "watchdog.h"
 #include "iokit.h"
 #include "iosurface.h"
 #include "memobj.h"
@@ -294,8 +296,13 @@ int main(int argc, char** argv) {
   // A boot: CoreVideo's rows at the alignment IOSurface's are, before cfprefsd starts.
   if (first_pid == 1) gpu::write_corevideo_alignment();
   vm::reserve_all();
+  // The two pages XNU maps in every process, at the addresses the guest's own code uses
+  // to read the clock: the dyld reads them before its first system call.
+  shared_pages::install();
   install_signal_handlers();
   install_seccomp();
+  // The guest's watchdog: it says how the guest is doing, and when the guest stops.
+  watchdog_start();
   char* gargv[64];
   int gargc = 0;
   for (int k = i; k < argc && gargc < 63; ++k) gargv[gargc++] = argv[k];
