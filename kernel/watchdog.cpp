@@ -37,6 +37,9 @@ constexpr double kQuietSeconds = 8;
 constexpr double kEverySeconds = 15;
 // How often it is said again once the guest is quiet.
 constexpr double kAgainSeconds = 30;
+// How long a guest that has made no trap at all is given before it is said so: the
+// firmware may still be being installed, and the kernel is not the guest yet.
+constexpr double kNeverStarted = 120;
 
 timespec now_ts() {
   timespec t{};
@@ -113,14 +116,22 @@ static void* watch(void*) {
     }
     const double quiet = since(last_change, now);
     if (quiet < kQuietSeconds) continue;
+    // A guest that has made no trap at all is given the time the firmware needs; after
+    // that, a guest that still has made none is said so: that is where it stops.
+    if (traps == 0 && quiet < kNeverStarted) continue;
     if (said_at != 0 && quiet - said_at < kAgainSeconds) continue;
     said_at = quiet;
-    logf("ikernel: the guest has been quiet for %.0f seconds: %llu traps, the last was %s at pc "
-         "%#llx (%llu times at that place); the thread %u has used %llu ms of cpu",
-         quiet, (unsigned long long)traps, trap::guest_last_trap_name(),
-         (unsigned long long)trap::guest_last_trap_pc(),
-         (unsigned long long)trap::guest_same_place(), trap::guest_last_trap_tid(),
-         (unsigned long long)cpu_ms(trap::guest_last_trap_tid()));
+    if (traps == 0) {
+      logf("ikernel: the guest has made no trap at all in %.0f seconds: it never came to its "
+           "first system call", quiet);
+    } else {
+      logf("ikernel: the guest has been quiet for %.0f seconds: %llu traps, the last was %s at pc "
+           "%#llx (%llu times at that place); the thread %u has used %llu ms of cpu",
+           quiet, (unsigned long long)traps, trap::guest_last_trap_name(),
+           (unsigned long long)trap::guest_last_trap_pc(),
+           (unsigned long long)trap::guest_same_place(), trap::guest_last_trap_tid(),
+           (unsigned long long)cpu_ms(trap::guest_last_trap_tid()));
+    }
     if (!dumped) {
       // The place is a number; the dyld on the disk is what makes it a name.
       dumped = true;

@@ -1084,6 +1084,16 @@ bool is_branch(uint32_t i) {
          (i & 0xFE000000) == 0xD6000000;    // br, blr, ret (and the authenticated forms)
 }
 
+// Whether the break the guest hit is one the probes of an earlier build left in its
+// files (they are written into the file itself, so they outlive the build that wrote them).
+bool old_probe_break(ucontext_t* uc) {
+  auto& m = uc->uc_mcontext;
+  if (!vm::range_in_guest(m.pc, 4)) return false;
+  uint32_t insn = 0;
+  memcpy(&insn, reinterpret_cast<void*>(m.pc), sizeof insn);
+  return insn == kProbeBrk || insn == kRearmBrk;
+}
+
 bool probe_hit(ucontext_t* uc) {
   auto& m = uc->uc_mcontext;
   // The configured addresses are immutable while guest threads run. Don't
@@ -1772,7 +1782,13 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       break;
     case SIGTRAP:
       if (probe_hit(uc)) return;
-      crash_report(sig, si, uc, "breakpoint (brk)");
+      // A break that an earlier build left in the guest's file: the probes are not armed
+      // any more, but the break is still in the code, and the instruction it stands for is
+      // lost. Say what it is: the firmware has to be installed again, and the file comes
+      // back clean (the system volume and the cryptex are unpacked again every time).
+      crash_report(sig, si, uc, old_probe_break(uc)
+                                       ? "a break left in the guest's file by an earlier build"
+                                       : "breakpoint (brk)");
       break;
     default:
       crash_report(sig, si, uc, "fault");
